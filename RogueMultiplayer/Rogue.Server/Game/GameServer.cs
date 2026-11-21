@@ -1,4 +1,4 @@
-using System.Collections.Concurrent;
+﻿using System.Collections.Concurrent;
 using System.Net.WebSockets;
 using System.Numerics;
 using Rogue.Server.Adapter;
@@ -9,6 +9,7 @@ using Rogue.Server.Enemies;
 using Rogue.Server.Map;
 using Rogue.Server.Observer;
 using Rogue.Shared.Models;
+using Rogue.Server.Iterators;
 
 namespace Rogue.Server.Game;
 
@@ -34,7 +35,7 @@ public class ConnectedClient
     public ConnectedClient(PlayerState state) => State = state;
 }
 
-public class GameServer : IGameSubject
+public class GameServer : IGameSubject, IIterableCollection<ConnectedClient>
 {
     public ConcurrentDictionary<WebSocket, ConnectedClient> Clients { get; } = new();
     private readonly ConcurrentQueue<Action> _pendingActions = new();
@@ -43,6 +44,9 @@ public class GameServer : IGameSubject
     /// Enqueues a server action to be executed safely on the game loop tick.
     /// </summary>
     public void EnqueueAction(Action action) => _pendingActions.Enqueue(action);
+
+    /// <summary>Iterator pattern: creates an iterator over a snapshot of the connected clients.</summary>
+    public IGameIterator<ConnectedClient> CreateIterator() => new ConnectedClientIterator(Clients);
 
     private readonly List<IGameObserver> _observers = new();
     private readonly object _observerLock = new();
@@ -87,7 +91,18 @@ public class GameServer : IGameSubject
         if (snapshot.Count == 0)
             return;
 
-        var tasks = snapshot.Select(o => o.UpdateAsync(this));
+        // One failing observer must never bubble up into another player's connection handler.
+        var tasks = snapshot.Select(async o =>
+        {
+            try
+            {
+                await o.UpdateAsync(this);
+            }
+            catch (Exception ex)
+            {
+                Console.WriteLine($"[Server] Observer {o.GetType().Name} failed: {ex.GetType().Name}: {ex.Message}");
+            }
+        });
         await Task.WhenAll(tasks);
     }
 
@@ -247,16 +262,24 @@ public class GameServer : IGameSubject
         if (players.Count == 0)
             return;
 
-        // 1. Enemy Movement
-        foreach (var enemy in Spawner.Enemies)
+        // 1. Enemy Movement using Iterator
+        var enemyIterator = Spawner.CreateIterator();
+
+        while (enemyIterator.HasNext())
         {
-            var target = players.MinBy(p => Vector2.DistanceSquared(enemy.Position, new Vector2(p.X, p.Y)))!;
+            var enemy = enemyIterator.Next();
+
+            var target = players.MinBy(p =>
+                Vector2.DistanceSquared(enemy.Position, new Vector2(p.X, p.Y)))!;
+
             enemy.Update(new Vector2(target.X, target.Y), deltaTime);
         }
 
         // 2. Player Attacks (Bridge: attack pattern + weapon)
-        foreach (var client in clients)
+        var clientIterator = CreateIterator();
+        while (clientIterator.HasNext())
         {
+            var client = clientIterator.Next();
             if (client.State.AttackAnimTimer > 0f)
             {
                 client.State.AttackAnimTimer = MathF.Max(0f, client.State.AttackAnimTimer - deltaTime);
@@ -281,8 +304,10 @@ public class GameServer : IGameSubject
         const float CollisionDamage = 10f;
         const float InvulnerabilityDuration = 1.0f;
 
-        foreach (var client in clients)
+        var collisionClientIterator = CreateIterator();
+        while (collisionClientIterator.HasNext())
         {
+            var client = collisionClientIterator.Next();
             if (client.State.Health <= 0)
                 continue;
 
@@ -294,9 +319,14 @@ public class GameServer : IGameSubject
             if (client.DamageCooldown <= 0f)
             {
                 Vector2 playerPos = new(client.State.X, client.State.Y);
-                bool touchingEnemy = Spawner.Enemies.Any(e =>
-                    e.Health > 0 &&
-                    Vector2.Distance(playerPos, e.Position) <= CollisionRange);
+                bool touchingEnemy = false;
+                var touchIterator = Spawner.CreateIterator();
+                while (touchIterator.HasNext() && !touchingEnemy)
+                {
+                    var e = touchIterator.Next();
+                    touchingEnemy = e.Health > 0 &&
+                                    Vector2.Distance(playerPos, e.Position) <= CollisionRange;
+                }
 
                 if (touchingEnemy)
                 {
@@ -307,15 +337,21 @@ public class GameServer : IGameSubject
         }
 
         // 4. Authoritative Dead Enemy Removal
-        // Gather dead IDs first to avoid modifying Spawner.Enemies during enumeration
-        var deadEnemyIds = Spawner.Enemies
-            .Where(e => e.Health <= 0f)
-            .Select(e => e.Id)
-            .ToList();
-
-        foreach (var deadId in deadEnemyIds)
+        // Gather dead IDs first (EnemyIterator) to avoid modifying Spawner.Enemies during iteration,
+        // then remove them through DeadEnemyIdIterator.
+        var deadEnemyIds = new DeadEnemyIdCollection();
+        var aliveCheckIterator = Spawner.CreateIterator();
+        while (aliveCheckIterator.HasNext())
         {
-            Spawner.RemoveEnemy(deadId);
+            var enemy = aliveCheckIterator.Next();
+            if (enemy.Health <= 0f)
+                deadEnemyIds.Add(enemy.Id);
+        }
+
+        var deadIdIterator = deadEnemyIds.CreateIterator();
+        while (deadIdIterator.HasNext())
+        {
+            Spawner.RemoveEnemy(deadIdIterator.Next());
         }
     }
 

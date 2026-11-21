@@ -1,4 +1,5 @@
 using Rogue.Server.Game;
+using Rogue.Server.Iterators;
 using Rogue.Shared.Models;
 
 namespace Rogue.Server.Enemies;
@@ -8,10 +9,12 @@ namespace Rogue.Server.Enemies;
 /// Call <see cref="Update"/> every game tick to automatically spawn enemies
 /// at the configured interval.
 /// </summary>
-public class EnemySpawner
+public class EnemySpawner : IIterableCollection<Enemy>
 {
     private readonly IEnemyFactory _factory;
     private readonly List<Enemy> _enemies = new();
+    // The game loop mutates the list while network threads build snapshots from it.
+    private readonly object _lock = new();
     private readonly Random _random = new();
     private readonly GameSettings _settings = GameSettings.Instance;
 
@@ -25,8 +28,14 @@ public class EnemySpawner
         _factory = factory;
     }
 
+    /// <summary>Iterator pattern: creates an iterator over a snapshot of the active enemies.</summary>
+    public IGameIterator<Enemy> CreateIterator() => new EnemyIterator(Enemies);
+
     /// <summary>Read-only snapshot of currently active enemies.</summary>
-    public IReadOnlyList<Enemy> Enemies => _enemies.AsReadOnly();
+    public IReadOnlyList<Enemy> Enemies
+    {
+        get { lock (_lock) return _enemies.ToList(); }
+    }
 
     /// <summary>
     /// Advances the spawner timer by <paramref name="deltaTime"/> seconds.
@@ -50,7 +59,7 @@ public class EnemySpawner
     public Enemy Spawn(EnemyType type, float x, float y)
     {
         var enemy = _factory.CreateEnemy(type, _nextId++, x, y);
-        _enemies.Add(enemy);
+        lock (_lock) _enemies.Add(enemy);
         return enemy;
     }
 
@@ -79,14 +88,19 @@ public class EnemySpawner
     /// <returns><c>true</c> if the enemy was found and removed.</returns>
     public bool RemoveEnemy(int id)
     {
-        var enemy = _enemies.FirstOrDefault(e => e.Id == id);
-        return enemy is not null && _enemies.Remove(enemy);
+        lock (_lock)
+        {
+            var enemy = _enemies.FirstOrDefault(e => e.Id == id);
+            return enemy is not null && _enemies.Remove(enemy);
+        }
     }
 
     /// <summary>
     /// Returns the current enemy list as shared <see cref="EnemyState"/> snapshots
     /// suitable for network transmission.
     /// </summary>
-    public List<EnemyState> GetSnapshot() =>
-        _enemies.Select(e => e.ToState()).ToList();
+    public List<EnemyState> GetSnapshot()
+    {
+        lock (_lock) return _enemies.Select(e => e.ToState()).ToList();
+    }
 }

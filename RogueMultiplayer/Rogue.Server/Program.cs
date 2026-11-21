@@ -74,10 +74,18 @@ async Task GameLoop()
 
     while (true)
     {
-        server.Tick(tickRate);
+        try
+        {
+            server.Tick(tickRate);
 
-        if (server.Clients.Count > 0)
-            await server.NotifyAsync();
+            if (server.Clients.Count > 0)
+                await server.NotifyAsync();
+        }
+        catch (Exception ex)
+        {
+            // Never let the game loop die silently (it is started fire-and-forget).
+            Console.WriteLine($"[Server] Game loop error: {ex}");
+        }
 
         await Task.Delay(delay);
     }
@@ -108,26 +116,37 @@ async Task HandleClient(WebSocket socket)
                 break;
 
             string json = Encoding.UTF8.GetString(buffer, 0, result.Count);
-            using (var doc = JsonDocument.Parse(json))
+            MovePacket? move;
+            try
             {
-                if (doc.RootElement.TryGetProperty("UpgradeType", out var upgradeProp))
+                using (var doc = JsonDocument.Parse(json))
                 {
-                    string? upgradeType = upgradeProp.GetString();
-                    if (!string.IsNullOrEmpty(upgradeType))
+                    if (doc.RootElement.TryGetProperty("UpgradeType", out var upgradeProp))
                     {
-                        server.EnqueueAction(() =>
+                        string? upgradeType = upgradeProp.GetString();
+                        if (!string.IsNullOrEmpty(upgradeType))
                         {
-                            if (server.UpgradeWeapon(socket, upgradeType))
+                            server.EnqueueAction(() =>
                             {
-                                _ = server.NotifyAsync();
-                            }
-                        });
+                                if (server.UpgradeWeapon(socket, upgradeType))
+                                {
+                                    _ = server.NotifyAsync();
+                                }
+                            });
+                        }
+                        continue;
                     }
-                    continue;
                 }
+
+                move = JsonSerializer.Deserialize<MovePacket>(json);
+            }
+            catch (JsonException ex)
+            {
+                // A bad packet must not disconnect the player.
+                Console.WriteLine($"[Server] Player {player.Id} sent invalid JSON: {ex.Message}");
+                continue;
             }
 
-            MovePacket? move = JsonSerializer.Deserialize<MovePacket>(json);
             if (move == null) continue;
 
             player.X = move.X;
@@ -147,6 +166,11 @@ async Task HandleClient(WebSocket socket)
     {
         // Connection dropped abnormally; fall through to cleanup below.
     }
+    catch (Exception ex)
+    {
+        // Log the real reason instead of silently dropping the player.
+        Console.WriteLine($"[Server] Player {player.Id} handler error: {ex}");
+    }
     finally
     {
         // Detach observer and clean up session (Observer pattern)
@@ -158,4 +182,3 @@ async Task HandleClient(WebSocket socket)
         await server.NotifyAsync();
     }
 }
-
