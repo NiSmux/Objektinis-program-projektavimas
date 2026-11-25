@@ -4,5 +4,5 @@ namespace Rogue.Server.Map;
 
 public class WaterWall : Wall
 {
-    public override TileType Type => TileType.WaterWall;
+    public WaterWall() : base(TileType.WaterWall) { }
 }

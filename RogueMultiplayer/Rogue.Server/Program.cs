@@ -5,6 +5,8 @@ using Rogue.Server.Combat;
 using Rogue.Server.Enemies;
 using Rogue.Server.Game;
 using Rogue.Server.Interpreter;
+using Rogue.Server.Map;
+using Rogue.Server.Memento;
 using Rogue.Server.Observer;
 using Rogue.Server.Strategy;
 using Rogue.Shared.Packets;
@@ -12,6 +14,18 @@ using System.Net;
 using System.Net.WebSockets;
 using System.Text;
 using System.Text.Json;
+
+if (args.Contains("--flyweight-demo"))
+{
+    FlyweightDemo.Run();
+    return;
+}
+
+if (args.Contains("--memento-demo"))
+{
+    MementoDemo.Run();
+    return;
+}
 
 if (args.Contains("--strategy-demo"))
 {

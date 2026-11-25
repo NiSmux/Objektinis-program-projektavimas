@@ -7,6 +7,7 @@ using Rogue.Server.Builder;
 using Rogue.Server.Combat;
 using Rogue.Server.Enemies;
 using Rogue.Server.Map;
+using Rogue.Server.Memento;
 using Rogue.Server.Observer;
 using Rogue.Shared.Models;
 using Rogue.Server.Iterators;
@@ -15,7 +16,7 @@ using Rogue.Server.ChainOfResponsibility;
 
 namespace Rogue.Server.Game;
 
-public class ConnectedClient
+public partial class ConnectedClient
 {
     private readonly object _weaponLock = new();
     public PlayerState State { get; }
@@ -138,6 +139,12 @@ public class GameServer : IGameSubject, IIterableCollection<ConnectedClient>
     private const float StartingShield = 20f;
     private const float ShieldRegenPerSecond = 2f;
 
+    // Memento: automatic checkpoints, restored when a player dies.
+    private readonly CheckpointCaretaker _checkpoints = new();
+    private const float CheckpointInterval = 10f;
+    private const float CheckpointMinHealthFraction = 0.5f;
+    private const float RespawnDelay = 3f;
+
     public GameServer()
     {
         // Builder: the director assembles the map step by step with a concrete builder.
@@ -172,6 +179,7 @@ public class GameServer : IGameSubject, IIterableCollection<ConnectedClient>
 
         var client = new ConnectedClient(player);
         UpdatePlayerWeaponState(client);
+        _checkpoints.Save(client); // first checkpoint = the spawn point
 
         Clients[socket] = client;
 
@@ -261,7 +269,8 @@ public class GameServer : IGameSubject, IIterableCollection<ConnectedClient>
 
     public void RemovePlayer(WebSocket socket)
     {
-        Clients.TryRemove(socket, out _);
+        if (Clients.TryRemove(socket, out var client))
+            _checkpoints.Forget(client.State.Id);
     }
 
     /// <summary>
@@ -385,6 +394,35 @@ public class GameServer : IGameSubject, IIterableCollection<ConnectedClient>
 
         // 5. Loot pickup and expiry
         UpdateLoot(deltaTime, clients);
+
+        // 6. Checkpoints and respawn (Memento)
+        UpdateCheckpoints(clients, deltaTime);
+    }
+
+    /// <summary>
+    /// Memento: saves a checkpoint for every healthy player every <see cref="CheckpointInterval"/>
+    /// seconds, and brings a dead player back to the latest checkpoint after <see cref="RespawnDelay"/>.
+    /// </summary>
+    private void UpdateCheckpoints(List<ConnectedClient> clients, float deltaTime)
+    {
+        foreach (var client in clients)
+        {
+            if (client.State.Health <= 0f)
+            {
+                client.RespawnTimer += deltaTime;
+                if (client.RespawnTimer >= RespawnDelay && _checkpoints.RestoreLatest(client))
+                    Console.WriteLine($"[Checkpoint] Player {client.State.Id} respawned at ({client.State.X:0.0}, {client.State.Y:0.0}).");
+                continue;
+            }
+
+            client.CheckpointTimer += deltaTime;
+            if (client.CheckpointTimer >= CheckpointInterval &&
+                client.State.Health >= client.State.MaxHealth * CheckpointMinHealthFraction)
+            {
+                client.CheckpointTimer = 0f;
+                _checkpoints.Save(client);
+            }
+        }
     }
 
     /// <summary>
