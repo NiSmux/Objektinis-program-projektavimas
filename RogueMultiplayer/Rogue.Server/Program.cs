@@ -4,7 +4,9 @@ using Rogue.Server.Builder;
 using Rogue.Server.Combat;
 using Rogue.Server.Enemies;
 using Rogue.Server.Game;
+using Rogue.Server.Memento;
 using Rogue.Server.Observer;
+using Rogue.Server.Proxy;
 using Rogue.Server.Strategy;
 using Rogue.Shared.Packets;
 using System.Net;
@@ -39,6 +41,18 @@ if (args.Contains("--bridge-demo"))
 if (args.Contains("--adapter-demo"))
 {
     AdapterDemo.Run();
+    return;
+}
+
+if (args.Contains("--proxy-demo"))
+{
+    ProxyDemo.Run();
+    return;
+}
+
+if (args.Contains("--memento-demo"))
+{
+    MementoDemo.Run();
     return;
 }
 
@@ -148,6 +162,9 @@ async Task HandleClient(WebSocket socket)
             }
 
             if (move == null) continue;
+
+            // Dead players wait for the checkpoint respawn; right after it, stale packets are dropped.
+            if (player.Health <= 0f || client.RespawnGrace > 0f) continue;
 
             player.X = move.X;
             player.Y = move.Y;

@@ -7,13 +7,16 @@ using Rogue.Server.Builder;
 using Rogue.Server.Combat;
 using Rogue.Server.Enemies;
 using Rogue.Server.Map;
+using Rogue.Server.Memento;
 using Rogue.Server.Observer;
+using Rogue.Server.Proxy;
 using Rogue.Shared.Models;
 using Rogue.Server.Iterators;
 
 namespace Rogue.Server.Game;
 
-public class ConnectedClient
+// Partial: the Memento (checkpoint) part of this class is in Memento/ConnectedClient.Memento.cs.
+public partial class ConnectedClient
 {
     private readonly object _weaponLock = new();
     public PlayerState State { get; }
@@ -31,6 +34,12 @@ public class ConnectedClient
     }
     public float AttackCooldown { get; set; } = 0f;
     public float DamageCooldown { get; set; } = 0f;
+
+    /// <summary>
+    /// Seconds after a respawn during which move packets are ignored, so a packet
+    /// sent before the respawn cannot move the player back to where they died.
+    /// </summary>
+    public float RespawnGrace { get; set; } = 0f;
 
     public ConnectedClient(PlayerState state) => State = state;
 }
@@ -113,6 +122,14 @@ public class GameServer : IGameSubject, IIterableCollection<ConnectedClient>
     // Factory builds the prototypes once; every spawned enemy is a clone of one.
     public EnemySpawner Spawner { get; } = new(new EnemyPrototypeRegistry(new EnemyFactory()));
 
+    // Proxy: upgrade requests pass logging -> security checks -> lazily created real service.
+    // To show one proxy alone, replace with e.g. new UpgradeProtectionProxy(new WeaponUpgradeService()).
+    private readonly IWeaponUpgradeService _upgradeService =
+        new UpgradeLoggingProxy(new UpgradeProtectionProxy(new LazyUpgradeServiceProxy()));
+
+    // Memento: caretaker that saves player checkpoints and respawns dead players.
+    private readonly CheckpointManager _checkpoints = new();
+
     public GameServer()
     {
         // Builder: the director assembles the map step by step with a concrete builder.
@@ -177,64 +194,25 @@ public class GameServer : IGameSubject, IIterableCollection<ConnectedClient>
     }
 
     /// <summary>
-    /// Applies a Decorator pattern upgrade to the player's weapon with validation and limits.
+    /// Applies a Decorator pattern upgrade to the player's weapon. The request goes through
+    /// the upgrade service proxy, which validates it before the real service applies it.
     /// </summary>
     public bool UpgradeWeapon(WebSocket socket, string upgradeType)
     {
         if (!Clients.TryGetValue(socket, out var client))
             return false;
 
-        switch (upgradeType.ToLowerInvariant())
-        {
-            case "speed":
-                if (client.Weapon.Interval <= AttackSpeedDecorator.MinInterval + 0.001f)
-                {
-                    Console.WriteLine($"[Weapon Upgrade] Player {client.State.Id} speed upgrade skipped: already at minimum interval ({AttackSpeedDecorator.MinInterval:0.00}s).");
-                    return false;
-                }
-                client.Weapon = new AttackSpeedDecorator(client.Weapon);
-                break;
-
-            case "damage":
-                if (client.Weapon.Damage >= DamageBoostDecorator.MaxDamage - 0.001f)
-                {
-                    Console.WriteLine($"[Weapon Upgrade] Player {client.State.Id} damage upgrade skipped: already at max damage ({DamageBoostDecorator.MaxDamage:0.0}).");
-                    return false;
-                }
-                client.Weapon = new DamageBoostDecorator(client.Weapon);
-                break;
-
-            case "range":
-                if (client.Weapon.Reach >= RangeDecorator.MaxReach - 0.001f)
-                {
-                    Console.WriteLine($"[Weapon Upgrade] Player {client.State.Id} range upgrade skipped: already at max reach ({RangeDecorator.MaxReach:0.00}).");
-                    return false;
-                }
-                client.Weapon = new RangeDecorator(client.Weapon);
-                break;
-
-            case "reset":
-                client.Weapon = new WhipWeapon();
-                break;
-
-            default:
-                return false;
-        }
-
-        UpdatePlayerWeaponState(client);
-
-        Console.WriteLine($"[Weapon Upgrade] Player {client.State.Id} applied '{upgradeType}' -> " +
-                          $"{client.State.WeaponName} " +
-                          $"(Damage: {client.Weapon.Damage:0.0}, " +
-                          $"Interval: {client.Weapon.Interval:0.00}s, " +
-                          $"Reach: {client.Weapon.Reach:0.00}, " +
-                          $"HalfWidth: {client.Weapon.HalfWidth:0.00})");
-        return true;
+        return _upgradeService.Upgrade(client, upgradeType);
     }
 
     public void RemovePlayer(WebSocket socket)
     {
-        Clients.TryRemove(socket, out _);
+        if (Clients.TryRemove(socket, out var client))
+        {
+            // Checkpoints are only touched on the game loop thread.
+            int playerId = client.State.Id;
+            EnqueueAction(() => _checkpoints.Forget(playerId));
+        }
     }
 
     /// <summary>
@@ -352,6 +330,17 @@ public class GameServer : IGameSubject, IIterableCollection<ConnectedClient>
         while (deadIdIterator.HasNext())
         {
             Spawner.RemoveEnemy(deadIdIterator.Next());
+        }
+
+        // 5. Checkpoints and respawn (Memento)
+        var checkpointIterator = CreateIterator();
+        while (checkpointIterator.HasNext())
+        {
+            var client = checkpointIterator.Next();
+            if (client.RespawnGrace > 0f)
+                client.RespawnGrace = MathF.Max(0f, client.RespawnGrace - deltaTime);
+
+            _checkpoints.Update(client, deltaTime);
         }
     }
 
