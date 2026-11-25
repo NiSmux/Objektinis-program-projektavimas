@@ -4,5 +4,5 @@ namespace Rogue.Server.Map;
 
 public class LavaWall : Wall
 {
-    public override TileType Type => TileType.LavaWall;
+    public LavaWall() : base(TileType.LavaWall) { }
 }

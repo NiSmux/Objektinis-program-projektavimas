@@ -2,6 +2,12 @@ namespace Rogue.Client.Entities;
 
 public class Player
 {
+    public int Coins { get; set; }
+    public int Experience { get; set; }
+    public float Shield { get; set; }
+    public float MaxShield { get; set; }
+    public int DefenseEventId { get; set; }
+
     public float X { get; set; } = 3;
     public float Y { get; set; } = 3;
 

@@ -1,3 +1,4 @@
+using System.Reflection;
 using Rogue.Server.Combat;
 using Rogue.Server.Game;
 using Rogue.Shared.Models;
@@ -5,58 +6,60 @@ using Rogue.Shared.Models;
 namespace Rogue.Server.Memento;
 
 /// <summary>
-/// Console demo of the Memento pattern: a checkpoint is saved, the player moves,
-/// upgrades the weapon and dies, then respawns from the checkpoint.
+/// Console demo of the Memento pattern: a player saves a checkpoint, loses health,
+/// moves and upgrades the weapon, then is restored; shows what the caretaker can and cannot see.
 /// Run with: dotnet run --project Rogue.Server -- --memento-demo
 /// </summary>
 public static class MementoDemo
 {
-    private const float DeltaTime = 0.05f;
-
     public static void Run()
     {
-        var client = new ConnectedClient(new PlayerState { Id = 1, X = 3f, Y = 3f, Health = 100f, MaxHealth = 100f });
-        GameServer.UpdatePlayerWeaponState(client);
-        var caretaker = new CheckpointManager();
+        var player = new ConnectedClient(new PlayerState { Id = 1, X = 3, Y = 3, Health = 100, MaxHealth = 100, Shield = 20 })
+        {
+            Weapon = new WhipWeapon()
+        };
+        GameServer.UpdatePlayerWeaponState(player);
+        var caretaker = new CheckpointCaretaker();
 
-        Console.WriteLine("=== 1. Checkpoint saved (caretaker stores the memento) ===\n");
-        caretaker.Update(client, DeltaTime);
-        Print("Saved state ", client);
-        Console.WriteLine($"  Caretaker has checkpoint: {caretaker.HasCheckpoint(1)}\n");
+        Console.WriteLine("=== 1. Save a checkpoint ===\n");
+        Print(player);
+        caretaker.Save(player);
+        Console.WriteLine($"  Checkpoints stored: {caretaker.Count(1)}\n");
 
-        Console.WriteLine("=== 2. Player moves, upgrades the weapon and dies ===\n");
-        client.State.X = 7f;
-        client.State.Y = 5f;
-        client.Weapon = new DamageBoostDecorator(client.Weapon);
-        GameServer.UpdatePlayerWeaponState(client);
-        client.State.Health = 0f;
-        Print("Before death", client);
-        Console.WriteLine();
+        Console.WriteLine("=== 2. Play on: move, upgrade weapon, die ===\n");
+        player.State.X = 7.5f;
+        player.State.Y = 1.0f;
+        player.Weapon = new DamageBoostDecorator(new RangeDecorator(player.Weapon));
+        GameServer.UpdatePlayerWeaponState(player);
+        player.State.Shield = 0;
+        player.State.Health = 0;
+        Print(player);
 
-        Console.WriteLine($"=== 3. Respawn after {CheckpointManager.RespawnDelay} s (memento restored) ===\n");
-        int ticks = (int)MathF.Ceiling(CheckpointManager.RespawnDelay / DeltaTime) + 1;
-        for (int i = 0; i < ticks; i++)
-            caretaker.Update(client, DeltaTime);
-        Print("Respawned   ", client);
-        Console.WriteLine();
+        Console.WriteLine("\n=== 3. Restore the latest checkpoint ===\n");
+        caretaker.RestoreLatest(player);
+        Print(player);
 
-        Console.WriteLine("=== 4. Security: memento data is hidden ===\n");
-        var memento = client.SaveCheckpoint();
-        Console.WriteLine($"  Outside code only sees IPlayerMemento: SavedAt = {memento.SavedAt:HH:mm:ss}");
-        Console.WriteLine("  memento.X / memento.Health do not compile - the concrete class is private.");
+        Console.WriteLine("\n=== 4. What the caretaker can see ===\n");
+        IPlayerMemento memento = player.SaveCheckpoint();
+        Type concrete = memento.GetType();
+        Console.WriteLine($"  Members of IPlayerMemento: {string.Join(", ", typeof(IPlayerMemento).GetProperties().Select(p => p.Name))}");
+        Console.WriteLine($"  Concrete type: {concrete.Name}, nested private: {concrete.IsNestedPrivate}");
+        Console.WriteLine($"  Saved values (X, Y, Health, Shield, Weapon) are reachable only inside ConnectedClient.");
 
-        var otherPlayer = new ConnectedClient(new PlayerState { Id = 2, Health = 100f, MaxHealth = 100f });
+        Console.WriteLine("\n=== 5. A checkpoint cannot be restored into another player ===\n");
+        var other = new ConnectedClient(new PlayerState { Id = 2 }) { Weapon = new WhipWeapon() };
         try
         {
-            otherPlayer.RestoreCheckpoint(memento);
+            other.RestoreCheckpoint(memento);
         }
         catch (ArgumentException ex)
         {
-            Console.WriteLine($"  Player 2 tries to restore player 1's checkpoint: {ex.Message}");
+            Console.WriteLine($"  Rejected: {ex.Message.Split(" (Parameter")[0]}");
         }
         Console.WriteLine();
     }
 
-    private static void Print(string label, ConnectedClient c) =>
-        Console.WriteLine($"  {label}: position ({c.State.X:0.0}, {c.State.Y:0.0})  HP {c.State.Health:0}/{c.State.MaxHealth:0}  weapon {c.State.WeaponName} (damage {c.Weapon.Damage:0})");
+    private static void Print(ConnectedClient c) =>
+        Console.WriteLine($"  Player {c.State.Id}: pos ({c.State.X:0.0}, {c.State.Y:0.0})  HP {c.State.Health:0}  " +
+                          $"shield {c.State.Shield:0}  weapon {c.State.WeaponName} (dmg {c.Weapon.Damage:0}, reach {c.Weapon.Reach:0.0})");
 }

@@ -1,7 +1,9 @@
-﻿namespace Rogue.Server.Map;
+﻿using Rogue.Shared.Models;
+
+namespace Rogue.Server.Map;
 
 /// <summary>Abstract product B: a walkable decorative tile.</summary>
 public abstract class Floor : Tile
 {
-    public override bool IsBlocking => false;
+    protected Floor(TileType type) : base(type) { }
 }

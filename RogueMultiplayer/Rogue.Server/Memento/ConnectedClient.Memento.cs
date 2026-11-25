@@ -4,63 +4,70 @@ using Rogue.Server.Memento;
 namespace Rogue.Server.Game;
 
 /// <summary>
-/// Originator of the Memento pattern (second part of <see cref="ConnectedClient"/>).
-/// Only this class can create a memento and read it back, because the concrete
-/// memento is a private nested class: other classes only ever get an <see cref="IPlayerMemento"/>.
+/// Originator part of <see cref="ConnectedClient"/> (Memento pattern): the player saves its
+/// own state into a memento and is the only class that can read it back.
 /// </summary>
 public partial class ConnectedClient
 {
-    /// <summary>Invulnerability right after respawning, in seconds.</summary>
-    private const float RespawnInvulnerability = 2f;
+    /// <summary>Seconds since the last automatic checkpoint.</summary>
+    public float CheckpointTimer { get; set; }
 
-    /// <summary>Saves the current player state into a new memento.</summary>
-    public IPlayerMemento SaveCheckpoint() => new PlayerMemento(this);
+    /// <summary>Seconds the player has been dead; respawn happens after a short delay.</summary>
+    public float RespawnTimer { get; set; }
 
-    /// <summary>Restores the player state from a memento created by this same player.</summary>
+    /// <summary>Saves position, health, shield and weapon into a memento.</summary>
+    public IPlayerMemento SaveCheckpoint() =>
+        new PlayerSnapshot(State.Id, State.X, State.Y, State.Health, State.Shield, Weapon);
+
+    /// <summary>
+    /// Puts the player back into the state saved in <paramref name="memento"/>.
+    /// Only mementos made by <see cref="SaveCheckpoint"/> for this same player are accepted.
+    /// </summary>
     public void RestoreCheckpoint(IPlayerMemento memento)
     {
-        if (memento is not PlayerMemento saved || saved.Owner != this)
-            throw new ArgumentException("This checkpoint does not belong to this player.", nameof(memento));
+        if (memento is not PlayerSnapshot snapshot)
+            throw new ArgumentException("This memento was not created by a player.", nameof(memento));
+        if (snapshot.PlayerId != State.Id)
+            throw new ArgumentException($"Memento belongs to player {snapshot.PlayerId}, not {State.Id}.", nameof(memento));
 
-        State.X = saved.X;
-        State.Y = saved.Y;
-        State.Health = saved.Health;
-        State.FacingDx = saved.FacingDx;
-        State.FacingDy = saved.FacingDy;
-        Weapon = saved.Weapon;
+        State.X = snapshot.X;
+        State.Y = snapshot.Y;
+        State.Health = snapshot.Health;
+        State.Shield = snapshot.Shield;
+
+        // Weapons (and their decorators) are immutable, so sharing the saved reference is safe.
+        Weapon = snapshot.Weapon;
         GameServer.UpdatePlayerWeaponState(this);
 
-        AttackCooldown = 0f;
-        DamageCooldown = RespawnInvulnerability;
-        RespawnGrace = 0.3f;
+        DamageCooldown = 0f;
+        RespawnTimer = 0f;
     }
 
     /// <summary>
-    /// Concrete memento. Private: no class except <see cref="ConnectedClient"/> can
-    /// access its fields, and they are read-only, so a checkpoint cannot be altered.
+    /// Concrete memento. Private and nested: no class outside <see cref="ConnectedClient"/>
+    /// can name this type, cast to it or read its fields; others only see <see cref="IPlayerMemento"/>.
+    /// Its values are read-only, so a stored checkpoint cannot be changed afterwards.
     /// </summary>
-    private sealed class PlayerMemento : IPlayerMemento
+    private sealed class PlayerSnapshot : IPlayerMemento
     {
-        public PlayerMemento(ConnectedClient owner)
+        public PlayerSnapshot(int playerId, float x, float y, float health, float shield, IWeapon weapon)
         {
-            Owner = owner;
-            X = owner.State.X;
-            Y = owner.State.Y;
-            Health = owner.State.Health;
-            FacingDx = owner.State.FacingDx;
-            FacingDy = owner.State.FacingDy;
-            // Weapons (and their decorators) are immutable, so keeping the reference is safe.
-            Weapon = owner.Weapon;
+            PlayerId = playerId;
+            X = x;
+            Y = y;
+            Health = health;
+            Shield = shield;
+            Weapon = weapon;
             SavedAt = DateTime.Now;
         }
 
-        public ConnectedClient Owner { get; }
+        public int PlayerId { get; }
+        public DateTime SavedAt { get; }
+
         public float X { get; }
         public float Y { get; }
         public float Health { get; }
-        public float FacingDx { get; }
-        public float FacingDy { get; }
+        public float Shield { get; }
         public IWeapon Weapon { get; }
-        public DateTime SavedAt { get; }
     }
 }

@@ -11,4 +11,6 @@ public class GameStatePacket
     public List<EnemyState> Enemies { get; set; } = new();
 
     public List<TileState> Tiles { get; set; } = new();
+
+    public List<LootState> Loot { get; set; } = new();
 }

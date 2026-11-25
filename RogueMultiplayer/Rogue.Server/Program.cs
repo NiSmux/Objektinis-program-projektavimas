@@ -4,6 +4,8 @@ using Rogue.Server.Builder;
 using Rogue.Server.Combat;
 using Rogue.Server.Enemies;
 using Rogue.Server.Game;
+using Rogue.Server.Interpreter;
+using Rogue.Server.Map;
 using Rogue.Server.Memento;
 using Rogue.Server.Observer;
 using Rogue.Server.Proxy;
@@ -13,6 +15,18 @@ using System.Net;
 using System.Net.WebSockets;
 using System.Text;
 using System.Text.Json;
+
+if (args.Contains("--flyweight-demo"))
+{
+    FlyweightDemo.Run();
+    return;
+}
+
+if (args.Contains("--memento-demo"))
+{
+    MementoDemo.Run();
+    return;
+}
 
 if (args.Contains("--strategy-demo"))
 {
@@ -49,13 +63,7 @@ if (args.Contains("--proxy-demo"))
     ProxyDemo.Run();
     return;
 }
-
-if (args.Contains("--memento-demo"))
-{
-    MementoDemo.Run();
-    return;
-}
-
+
 GameServer server = new();
 
 // Attach persistent server-side observers (Observer pattern)
@@ -67,6 +75,9 @@ listener.Prefixes.Add("http://localhost:8080/");
 listener.Start();
 
 Console.WriteLine("Server running");
+
+// Interpreter: admin commands typed into this console window.
+new AdminConsole(server).Start();
 
 // Background game loop: tick the spawner at ~20 ups and notify observers.
 _ = GameLoop();
@@ -163,8 +174,8 @@ async Task HandleClient(WebSocket socket)
 
             if (move == null) continue;
 
-            // Dead players wait for the checkpoint respawn; right after it, stale packets are dropped.
-            if (player.Health <= 0f || client.RespawnGrace > 0f) continue;
+            // Dead players wait for the checkpoint respawn.
+            if (player.Health <= 0f) continue;
 
             player.X = move.X;
             player.Y = move.Y;
