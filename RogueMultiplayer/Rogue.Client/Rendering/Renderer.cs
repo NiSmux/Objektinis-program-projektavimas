@@ -18,12 +18,16 @@ public class Renderer
         Graphics g,
         IEnumerable<Player> players,
         IEnumerable<EnemyState> enemies,
-        IEnumerable<TileState> tiles)
+        IEnumerable<TileState> tiles,
+        IEnumerable<LootState> loot)
     {
         foreach (var tile in tiles)
             DrawTile(g, tile);
 
         DrawGrid(g);
+
+        foreach (var item in loot)
+            DrawLoot(g, item);
 
         foreach (var enemy in enemies)
             DrawEnemy(g, enemy);
@@ -123,6 +127,10 @@ public class Renderer
 
         // Health bar above player
         DrawHealthBar(g, px, py - 6, TileSize, 4, player.Health, player.MaxHealth, Brushes.LimeGreen);
+
+        // Shield bar just above the health bar
+        if (player.MaxShield > 0f)
+            DrawHealthBar(g, px, py - 10, TileSize, 3, player.Shield, player.MaxShield, Brushes.DeepSkyBlue);
     }
 
     private void DrawEnemy(Graphics g, EnemyState enemy)
@@ -151,6 +159,24 @@ public class Renderer
 
         // Enemy health bar above enemy
         DrawHealthBar(g, px, py - 6, TileSize, 4, enemy.Health, enemy.MaxHealth, Brushes.Red);
+    }
+
+    private void DrawLoot(Graphics g, LootState item)
+    {
+        const int size = 12;
+        float px = item.X * TileSize + (TileSize - size) / 2f;
+        float py = item.Y * TileSize + (TileSize - size) / 2f;
+
+        if (item.Type == LootType.Coin)
+        {
+            g.FillEllipse(Brushes.Gold, px, py, size, size);
+            g.DrawEllipse(Pens.DarkGoldenrod, px, py, size, size);
+        }
+        else
+        {
+            g.FillEllipse(Brushes.LimeGreen, px, py, size, size);
+            g.DrawString("+", SystemFonts.DefaultFont, Brushes.White, px + 1, py - 1);
+        }
     }
 
     private static void DrawHealthBar(Graphics g, float x, float y, float width, float height, float current, float max, Brush fillBrush)
@@ -205,7 +231,7 @@ public class Renderer
         using var font = new Font(FontFamily.GenericSansSerif, 7.5f, FontStyle.Regular);
         using var boldFont = new Font(FontFamily.GenericSansSerif, 7.5f, FontStyle.Bold);
 
-        string statusLine = $"Status: {connectionStatus} | HP: {localPlayer.Health:0}/{localPlayer.MaxHealth:0} | Foes: {enemyCount}";
+        string statusLine = $"Status: {connectionStatus} | HP: {localPlayer.Health:0}/{localPlayer.MaxHealth:0} | Shield: {localPlayer.Shield:0} | Foes: {enemyCount} | Coins: {localPlayer.Coins} | XP: {localPlayer.Experience}";
         g.DrawString(statusLine, boldFont, Brushes.Gold, 6, hudTop + 4);
 
         string controlsLine = "[WASD] Move  [SPACE] Dash  [Q] Potion  [Z] Recall  [F1] Dev Tools";

@@ -29,4 +29,18 @@ public class PlayerState
     public string WeaponName { get; set; } = "Whip";
 
     public string BaseWeaponName { get; set; } = "Whip";
+
+    public int Coins { get; set; }
+
+    public int Experience { get; set; }
+
+    public float Shield { get; set; }
+
+    public float MaxShield { get; set; }
+
+    /// <summary>Increases every time the damage chain produces a message, so clients notice new ones.</summary>
+    public int DefenseEventId { get; set; }
+
+    /// <summary>Latest damage chain message, e.g. "DODGED!" or "BLOCKED".</summary>
+    public string DefenseEventText { get; set; } = "";
 }

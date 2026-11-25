@@ -4,6 +4,7 @@ using Rogue.Server.Builder;
 using Rogue.Server.Combat;
 using Rogue.Server.Enemies;
 using Rogue.Server.Game;
+using Rogue.Server.Interpreter;
 using Rogue.Server.Observer;
 using Rogue.Server.Strategy;
 using Rogue.Shared.Packets;
@@ -53,6 +54,9 @@ listener.Prefixes.Add("http://localhost:8080/");
 listener.Start();
 
 Console.WriteLine("Server running");
+
+// Interpreter: admin commands typed into this console window.
+new AdminConsole(server).Start();
 
 // Background game loop: tick the spawner at ~20 ups and notify observers.
 _ = GameLoop();

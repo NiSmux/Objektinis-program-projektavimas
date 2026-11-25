@@ -15,6 +15,7 @@ public class WorldStateManager
     public Dictionary<int, Player> Players { get; } = new();
     public Dictionary<int, EnemyState> Enemies { get; } = new();
     public List<TileState> Tiles { get; private set; } = new();
+    public List<LootState> Loot { get; private set; } = new();
 
     public Player LocalPlayer { get; } = new();
     public int MyId { get; private set; } = -1;
@@ -29,9 +30,15 @@ public class WorldStateManager
     /// </summary>
     public event Action<Player>? LocalPlayerWeaponUpdated;
 
+    /// <summary>
+    /// Event triggered when the server's damage chain dodged or blocked a hit: (message).
+    /// </summary>
+    public event Action<string>? LocalPlayerDefended;
+
     public void SyncFromPacket(GameStatePacket packet)
     {
         Tiles = packet.Tiles;
+        Loot = packet.Loot ?? new();
 
         Players.Clear();
         Enemies.Clear();
@@ -52,7 +59,12 @@ public class WorldStateManager
                 WeaponReach = state.WeaponReach,
                 WeaponHalfWidth = state.WeaponHalfWidth,
                 WeaponName = state.WeaponName,
-                BaseWeaponName = state.BaseWeaponName
+                BaseWeaponName = state.BaseWeaponName,
+                Coins = state.Coins,
+                Experience = state.Experience,
+                Shield = state.Shield,
+                MaxShield = state.MaxShield,
+                DefenseEventId = state.DefenseEventId
             };
         }
 
@@ -93,6 +105,18 @@ public class WorldStateManager
             LocalPlayer.WeaponHalfWidth = authoritativePlayer.WeaponHalfWidth;
             LocalPlayer.WeaponName = authoritativePlayer.WeaponName;
             LocalPlayer.BaseWeaponName = authoritativePlayer.BaseWeaponName;
+            LocalPlayer.Coins = authoritativePlayer.Coins;
+            LocalPlayer.Experience = authoritativePlayer.Experience;
+            LocalPlayer.Shield = authoritativePlayer.Shield;
+            LocalPlayer.MaxShield = authoritativePlayer.MaxShield;
+
+            // New message from the server's damage chain (dodge / block)
+            var localState = packet.Players.First(p => p.Id == MyId);
+            if (localState.DefenseEventId != LocalPlayer.DefenseEventId)
+            {
+                LocalPlayer.DefenseEventId = localState.DefenseEventId;
+                LocalPlayerDefended?.Invoke(localState.DefenseEventText);
+            }
 
             if (weaponChanged)
             {

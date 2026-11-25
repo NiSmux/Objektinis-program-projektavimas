@@ -38,7 +38,8 @@ public class PlayerSessionObserver : IGameObserver
             YourPlayerId = _client.State.Id,
             Players = gameServer.GetSnapshot(),
             Enemies = gameServer.GetEnemySnapshot(),
-            Tiles = gameServer.GetTileSnapshot()
+            Tiles = gameServer.GetTileSnapshot(),
+            Loot = gameServer.GetLootSnapshot()
         };
 
         byte[] bytes = Encoding.UTF8.GetBytes(JsonSerializer.Serialize(packet));

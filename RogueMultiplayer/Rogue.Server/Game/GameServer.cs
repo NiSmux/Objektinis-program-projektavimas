@@ -10,6 +10,8 @@ using Rogue.Server.Map;
 using Rogue.Server.Observer;
 using Rogue.Shared.Models;
 using Rogue.Server.Iterators;
+using Rogue.Server.TemplateMethod;
+using Rogue.Server.ChainOfResponsibility;
 
 namespace Rogue.Server.Game;
 
@@ -31,6 +33,7 @@ public class ConnectedClient
     }
     public float AttackCooldown { get; set; } = 0f;
     public float DamageCooldown { get; set; } = 0f;
+    public float ShieldRegenDelay { get; set; } = 0f;
 
     public ConnectedClient(PlayerState state) => State = state;
 }
@@ -113,6 +116,28 @@ public class GameServer : IGameSubject, IIterableCollection<ConnectedClient>
     // Factory builds the prototypes once; every spawned enemy is a clone of one.
     public EnemySpawner Spawner { get; } = new(new EnemyPrototypeRegistry(new EnemyFactory()));
 
+    // Template Method: each enemy type has its own death handler, all sharing the same steps.
+    private readonly Dictionary<EnemyType, EnemyDeathHandler> _deathHandlers = new()
+    {
+        [EnemyType.Basic] = new BasicEnemyDeathHandler(),
+        [EnemyType.Fast]  = new FastEnemyDeathHandler(),
+        [EnemyType.Tank]  = new TankEnemyDeathHandler()
+    };
+
+    // The game loop changes the loot list while network threads build snapshots from it.
+    private readonly List<LootItem> _loot = new();
+    private readonly object _lootLock = new();
+    private int _nextLootId = 1;
+
+    private const float LootPickupRange = 0.7f;
+    private const float LootLifetime = 20f;
+
+    // Chain of Responsibility: invulnerability → dodge → armor → shield → health.
+    private readonly DamageHandler _damageChain = DamageChain.Create();
+
+    private const float StartingShield = 20f;
+    private const float ShieldRegenPerSecond = 2f;
+
     public GameServer()
     {
         // Builder: the director assembles the map step by step with a concrete builder.
@@ -139,6 +164,8 @@ public class GameServer : IGameSubject, IIterableCollection<ConnectedClient>
             Y = 3,
             Health = 100f,
             MaxHealth = 100f,
+            Shield = StartingShield,
+            MaxShield = StartingShield,
             FacingDx = 1f,
             FacingDy = 0f
         };
@@ -299,10 +326,9 @@ public class GameServer : IGameSubject, IIterableCollection<ConnectedClient>
             }
         }
 
-        // 3. Enemy-to-Player Collision Damage
+        // 3. Enemy-to-Player Collision Damage (Chain of Responsibility)
         const float CollisionRange = 0.8f;
         const float CollisionDamage = 10f;
-        const float InvulnerabilityDuration = 1.0f;
 
         var collisionClientIterator = CreateIterator();
         while (collisionClientIterator.HasNext())
@@ -311,28 +337,24 @@ public class GameServer : IGameSubject, IIterableCollection<ConnectedClient>
             if (client.State.Health <= 0)
                 continue;
 
-            if (client.DamageCooldown > 0f)
+            client.DamageCooldown = MathF.Max(0f, client.DamageCooldown - deltaTime);
+            RegenerateShield(client, deltaTime);
+
+            Vector2 playerPos = new(client.State.X, client.State.Y);
+            bool touchingEnemy = false;
+            var touchIterator = Spawner.CreateIterator();
+            while (touchIterator.HasNext() && !touchingEnemy)
             {
-                client.DamageCooldown = MathF.Max(0f, client.DamageCooldown - deltaTime);
+                var e = touchIterator.Next();
+                touchingEnemy = e.Health > 0 &&
+                                Vector2.Distance(playerPos, e.Position) <= CollisionRange;
             }
 
-            if (client.DamageCooldown <= 0f)
+            if (touchingEnemy)
             {
-                Vector2 playerPos = new(client.State.X, client.State.Y);
-                bool touchingEnemy = false;
-                var touchIterator = Spawner.CreateIterator();
-                while (touchIterator.HasNext() && !touchingEnemy)
-                {
-                    var e = touchIterator.Next();
-                    touchingEnemy = e.Health > 0 &&
-                                    Vector2.Distance(playerPos, e.Position) <= CollisionRange;
-                }
-
-                if (touchingEnemy)
-                {
-                    client.State.Health = MathF.Max(0f, client.State.Health - CollisionDamage);
-                    client.DamageCooldown = InvulnerabilityDuration;
-                }
+                // The server only sends the request to the first handler;
+                // the chain decides whether it is ignored, dodged, reduced or absorbed.
+                ApplyDamage(client, CollisionDamage);
             }
         }
 
@@ -351,8 +373,117 @@ public class GameServer : IGameSubject, IIterableCollection<ConnectedClient>
         var deadIdIterator = deadEnemyIds.CreateIterator();
         while (deadIdIterator.HasNext())
         {
-            Spawner.RemoveEnemy(deadIdIterator.Next());
+            int deadId = deadIdIterator.Next();
+            var deadEnemy = Spawner.Enemies.FirstOrDefault(e => e.Id == deadId);
+
+            Spawner.RemoveEnemy(deadId);
+
+            // Template Method: drop loot, give XP and (for tanks) split.
+            if (deadEnemy is not null)
+                _deathHandlers[deadEnemy.EnemyType].HandleDeath(deadEnemy, this);
         }
+
+        // 5. Loot pickup and expiry
+        UpdateLoot(deltaTime, clients);
+    }
+
+    /// <summary>
+    /// Sends a damage request through the damage chain and returns a short description of the result.
+    /// </summary>
+    public string ApplyDamage(ConnectedClient client, float amount)
+    {
+        float healthBefore = client.State.Health;
+        var request = new DamageRequest(client, amount);
+        _damageChain.Handle(request);
+
+        if (request.Outcome is not null)
+        {
+            client.State.DefenseEventText = request.Outcome;
+            client.State.DefenseEventId++;
+            return request.Outcome;
+        }
+
+        float lost = healthBefore - client.State.Health;
+        return lost > 0f ? $"-{lost:0} HP" : "ignored (invulnerable)";
+    }
+
+    private static void RegenerateShield(ConnectedClient client, float deltaTime)
+    {
+        if (client.ShieldRegenDelay > 0f)
+        {
+            client.ShieldRegenDelay = MathF.Max(0f, client.ShieldRegenDelay - deltaTime);
+            return;
+        }
+
+        client.State.Shield = MathF.Min(client.State.MaxShield, client.State.Shield + ShieldRegenPerSecond * deltaTime);
+    }
+
+    /// <summary>Places a loot item near (x, y), slightly scattered so drops don't overlap.</summary>
+    public void DropLoot(LootItem item, float x, float y)
+    {
+        int maxCoord = GameSettings.Instance.GridSize - 1;
+        item.X = Math.Clamp(x + (Random.Shared.NextSingle() - 0.5f) * 0.6f, 0, maxCoord);
+        item.Y = Math.Clamp(y + (Random.Shared.NextSingle() - 0.5f) * 0.6f, 0, maxCoord);
+
+        lock (_lootLock)
+        {
+            item.Id = _nextLootId++;
+            _loot.Add(item);
+        }
+    }
+
+    /// <summary>Returns the living player closest to (x, y), or null if nobody is alive.</summary>
+    public PlayerState? FindNearestLivingPlayer(float x, float y)
+    {
+        var position = new Vector2(x, y);
+        return Clients.Values
+            .Select(c => c.State)
+            .Where(p => p.Health > 0)
+            .MinBy(p => Vector2.DistanceSquared(position, new Vector2(p.X, p.Y)));
+    }
+
+    private void UpdateLoot(float deltaTime, List<ConnectedClient> clients)
+    {
+        lock (_lootLock)
+        {
+            for (int i = _loot.Count - 1; i >= 0; i--)
+            {
+                var item = _loot[i];
+                item.Age += deltaTime;
+
+                var picker = clients.FirstOrDefault(c =>
+                    c.State.Health > 0 &&
+                    Vector2.Distance(new Vector2(c.State.X, c.State.Y), new Vector2(item.X, item.Y)) <= LootPickupRange);
+
+                if (picker is not null)
+                {
+                    ApplyLoot(picker.State, item);
+                    _loot.RemoveAt(i);
+                }
+                else if (item.Age >= LootLifetime)
+                {
+                    _loot.RemoveAt(i);
+                }
+            }
+        }
+    }
+
+    private static void ApplyLoot(PlayerState player, LootItem item)
+    {
+        switch (item.Type)
+        {
+            case LootType.Coin:
+                player.Coins += item.Amount;
+                break;
+            case LootType.HealthOrb:
+                player.Health = MathF.Min(player.MaxHealth, player.Health + item.Amount);
+                break;
+        }
+    }
+
+    public List<LootState> GetLootSnapshot()
+    {
+        lock (_lootLock) return _loot.Select(l => l.ToState()).ToList();
     }
 
     public List<PlayerState> GetSnapshot()

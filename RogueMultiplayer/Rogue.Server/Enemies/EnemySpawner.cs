@@ -23,6 +23,9 @@ public class EnemySpawner : IIterableCollection<Enemy>
     private float _timeSinceLastSpawn;
     public Func<int, int, bool>? IsBlocked { get; set; }
 
+    /// <summary>When false, <see cref="Update"/> stops spawning enemies on its timer. Manual spawns still work.</summary>
+    public bool AutoSpawnEnabled { get; set; } = true;
+
     public EnemySpawner(IEnemyFactory factory)
     {
         _factory = factory;
@@ -44,6 +47,9 @@ public class EnemySpawner : IIterableCollection<Enemy>
     /// <param name="deltaTime">Elapsed time in seconds since the last update.</param>
     public void Update(float deltaTime)
     {
+        if (!AutoSpawnEnabled)
+            return;
+
         _timeSinceLastSpawn += deltaTime;
 
         if (_timeSinceLastSpawn >= _settings.SpawnInterval && _enemies.Count < _settings.MaxEnemies)
@@ -69,8 +75,14 @@ public class EnemySpawner : IIterableCollection<Enemy>
     public Enemy SpawnRandom()
     {
         var types = Enum.GetValues<EnemyType>();
-        var type = types[_random.Next(types.Length)];
+        return SpawnRandom(types[_random.Next(types.Length)]);
+    }
 
+    /// <summary>
+    /// Spawns an enemy of the given <paramref name="type"/> at a random free grid position.
+    /// </summary>
+    public Enemy SpawnRandom(EnemyType type)
+    {
         int x, y, attempts = 0;
         do
         {

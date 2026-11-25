@@ -56,6 +56,7 @@ public sealed class GameEngineFacade : IGameEngineFacade
         _network.GameStateReceived += OnServerStateReceived;
         _world.LocalPlayerDamaged += OnLocalPlayerDamaged;
         _world.LocalPlayerWeaponUpdated += OnLocalPlayerWeaponUpdated;
+        _world.LocalPlayerDefended += OnLocalPlayerDefended;
     }
 
     public async Task StartAsync()
@@ -132,7 +133,7 @@ public sealed class GameEngineFacade : IGameEngineFacade
 
     public void Render(Graphics g)
     {
-        _renderer.Draw(g, _world.Players.Values, _world.Enemies.Values, _world.Tiles);
+        _renderer.Draw(g, _world.Players.Values, _world.Enemies.Values, _world.Tiles, _world.Loot);
         _renderer.DrawFeedback(g, _combatFeedback.GetActiveTextsSnapshot());
         _renderer.DrawHud(g, _world.LocalPlayer, ConnectionStatus, EnemyCount);
     }
@@ -141,6 +142,11 @@ public sealed class GameEngineFacade : IGameEngineFacade
     {
         _world.SyncFromPacket(packet);
         StateChanged?.Invoke();
+    }
+
+    private void OnLocalPlayerDefended(string message)
+    {
+        _combatFeedback.AddText(message, _world.LocalPlayer.X, _world.LocalPlayer.Y - 0.5f, Color.Cyan, 1.0f);
     }
 
     private void OnLocalPlayerDamaged(float previousHp, float newHp, float damage)
