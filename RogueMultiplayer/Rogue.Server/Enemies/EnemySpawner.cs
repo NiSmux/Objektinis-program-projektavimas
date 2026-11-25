@@ -1,3 +1,4 @@
+using Rogue.Server.Composite;
 using Rogue.Server.Game;
 using Rogue.Server.Iterators;
 using Rogue.Shared.Models;
@@ -21,6 +22,11 @@ public class EnemySpawner : IIterableCollection<Enemy>
     private int _nextId = 1;
 
     private float _timeSinceLastSpawn;
+
+    // Composite: every WaveInterval seconds a whole wave (a tree of packs and single enemies) spawns.
+    public const float WaveInterval = 30f;
+    private float _timeSinceLastWave;
+    private int _waveNumber = 1;
     public Func<int, int, bool>? IsBlocked { get; set; }
 
     /// <summary>When false, <see cref="Update"/> stops spawning enemies on its timer. Manual spawns still work.</summary>
@@ -57,6 +63,22 @@ public class EnemySpawner : IIterableCollection<Enemy>
             SpawnRandom();
             _timeSinceLastSpawn = 0f;
         }
+
+        _timeSinceLastWave += deltaTime;
+        if (_timeSinceLastWave >= WaveInterval)
+        {
+            SpawnComponent wave = EnemyWaves.Create(_waveNumber);
+
+            // Wait with the wave while the map is too full for all of it.
+            if (_enemies.Count + wave.CountEnemies() <= _settings.MaxEnemies)
+            {
+                Console.WriteLine($"[Wave] {wave.Name}: {wave.CountEnemies()} enemies");
+                var (x, y) = RandomFreePosition();
+                wave.Spawn(this, x, y);
+                _waveNumber++;
+                _timeSinceLastWave = 0f;
+            }
+        }
     }
 
     /// <summary>
@@ -83,6 +105,13 @@ public class EnemySpawner : IIterableCollection<Enemy>
     /// </summary>
     public Enemy SpawnRandom(EnemyType type)
     {
+        var (x, y) = RandomFreePosition();
+        return Spawn(type, x, y);
+    }
+
+    /// <summary>Returns a random grid position that is not a wall (gives up after 50 tries).</summary>
+    public (int X, int Y) RandomFreePosition()
+    {
         int x, y, attempts = 0;
         do
         {
@@ -91,7 +120,28 @@ public class EnemySpawner : IIterableCollection<Enemy>
         }
         while (IsBlocked?.Invoke(x, y) == true && ++attempts < 50);
 
-        return Spawn(type, x, y);
+        return (x, y);
+    }
+
+    /// <summary>
+    /// Spawns an enemy on a free cell next to (<paramref name="x"/>, <paramref name="y"/>), so a pack
+    /// does not stack on one spot. Falls back to the centre cell if no neighbour is free.
+    /// </summary>
+    public Enemy SpawnNear(EnemyType type, float x, float y)
+    {
+        int max = _settings.GridSize - 1;
+        int cx = Math.Clamp((int)MathF.Round(x), 0, max);
+        int cy = Math.Clamp((int)MathF.Round(y), 0, max);
+
+        for (int attempt = 0; attempt < 10; attempt++)
+        {
+            int nx = Math.Clamp(cx + _random.Next(-1, 2), 0, max);
+            int ny = Math.Clamp(cy + _random.Next(-1, 2), 0, max);
+            if (IsBlocked?.Invoke(nx, ny) != true)
+                return Spawn(type, nx, ny);
+        }
+
+        return Spawn(type, cx, cy);
     }
 
     /// <summary>

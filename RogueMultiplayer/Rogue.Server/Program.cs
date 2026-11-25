@@ -2,6 +2,7 @@ using Rogue.Server.Adapter;
 using Rogue.Server.Bridge;
 using Rogue.Server.Builder;
 using Rogue.Server.Combat;
+using Rogue.Server.Composite;
 using Rogue.Server.Enemies;
 using Rogue.Server.Game;
 using Rogue.Server.Interpreter;
@@ -61,6 +62,12 @@ if (args.Contains("--adapter-demo"))
 if (args.Contains("--proxy-demo"))
 {
     ProxyDemo.Run();
+    return;
+}
+
+if (args.Contains("--composite-demo"))
+{
+    CompositeDemo.Run();
     return;
 }
 
