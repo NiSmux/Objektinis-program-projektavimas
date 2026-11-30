@@ -8,6 +8,7 @@ public class Renderer
 {
     public const int TileSize = 32;
     public const int GridSize = 9;
+    public const int HudHeight = 58;
 
     private static readonly Brush WaterWallBrush = new SolidBrush(Color.FromArgb(30, 80, 170));
     private static readonly Brush WaterFloorBrush = new SolidBrush(Color.FromArgb(130, 180, 235));
@@ -222,7 +223,7 @@ public class Renderer
     {
         int hudTop = GridSize * TileSize;
         int hudWidth = GridSize * TileSize;
-        const int hudHeight = 44;
+        const int hudHeight = HudHeight;
 
         using var bgBrush = new SolidBrush(Color.FromArgb(220, 25, 25, 30));
         g.FillRectangle(bgBrush, 0, hudTop, hudWidth, hudHeight);
@@ -236,5 +237,56 @@ public class Renderer
 
         string controlsLine = "[WASD] Move  [SPACE] Dash  [Q] Potion  [Z] Recall  [F1] Dev Tools";
         g.DrawString(controlsLine, font, Brushes.LightGray, 6, hudTop + 22);
+
+        DrawExperienceBar(g, localPlayer, hudTop + 39, font, boldFont);
+        DrawProgressOverlay(g, localPlayer);
+    }
+
+    /// <summary>Level number, experience bar and XP counter on the third HUD line.</summary>
+    private static void DrawExperienceBar(Graphics g, Player player, int top, Font font, Font boldFont)
+    {
+        const int barX = 62, barW = 130, barH = 9;
+
+        g.DrawString($"Team Lv {player.Level}", boldFont, Brushes.LightGreen, 6, top);
+        g.DrawRectangle(Pens.DimGray, barX, top + 3, barW, barH);
+
+        if (player.NextLevelExperience > 0)
+        {
+            float fraction = Math.Clamp((float)player.Experience / player.NextLevelExperience, 0f, 1f);
+            g.FillRectangle(Brushes.LimeGreen, barX + 1, top + 4, (int)((barW - 1) * fraction), barH - 1);
+            g.DrawString($"{player.Experience}/{player.NextLevelExperience}", font, Brushes.LightGray, barX + barW + 6, top);
+        }
+        else
+        {
+            g.FillRectangle(Brushes.Gold, barX + 1, top + 4, barW - 1, barH - 1);
+            g.DrawString("MAX", font, Brushes.Gold, barX + barW + 6, top);
+        }
+    }
+
+    /// <summary>Banner over the map while the team's experience system is in the LevelUp or ChoosingUpgrade state.</summary>
+    private static void DrawProgressOverlay(Graphics g, Player player)
+    {
+        string[] lines = player.ProgressState switch
+        {
+            "LevelUp" => new[] { $"TEAM LEVEL UP!  Level {player.Level}" },
+            "ChoosingUpgrade" => player.UpgradePending
+                ? new[] { "TEAM LEVEL UP!  Choose an upgrade:", "[1] Damage   [2] Speed   [3] Range" }
+                : new[] { "Waiting for teammates to choose..." },
+            _ => Array.Empty<string>()
+        };
+
+        if (lines.Length == 0)
+            return;
+
+        int width = GridSize * TileSize - 16;
+        int height = lines.Length * 20 + 12;
+
+        using var bg = new SolidBrush(Color.FromArgb(205, 20, 20, 30));
+        g.FillRectangle(bg, 8, 8, width, height);
+        g.DrawRectangle(Pens.Gold, 8, 8, width, height);
+
+        using var font = new Font(FontFamily.GenericSansSerif, 9f, FontStyle.Bold);
+        for (int i = 0; i < lines.Length; i++)
+            g.DrawString(lines[i], font, Brushes.Gold, 14, 14 + i * 20);
     }
 }

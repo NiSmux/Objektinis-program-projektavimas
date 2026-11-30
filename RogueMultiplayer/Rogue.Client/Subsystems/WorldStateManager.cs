@@ -35,6 +35,11 @@ public class WorldStateManager
     /// </summary>
     public event Action<string>? LocalPlayerDefended;
 
+    /// <summary>
+    /// Event triggered when the server reports a higher level for the local player: (newLevel).
+    /// </summary>
+    public event Action<int>? LocalPlayerLeveledUp;
+
     public void SyncFromPacket(GameStatePacket packet)
     {
         Tiles = packet.Tiles;
@@ -62,6 +67,10 @@ public class WorldStateManager
                 BaseWeaponName = state.BaseWeaponName,
                 Coins = state.Coins,
                 Experience = state.Experience,
+                Level = state.Level,
+                NextLevelExperience = state.NextLevelExperience,
+                ProgressState = state.ProgressStateName,
+                UpgradePending = state.UpgradePending,
                 Shield = state.Shield,
                 MaxShield = state.MaxShield,
                 DefenseEventId = state.DefenseEventId
@@ -107,6 +116,14 @@ public class WorldStateManager
             LocalPlayer.BaseWeaponName = authoritativePlayer.BaseWeaponName;
             LocalPlayer.Coins = authoritativePlayer.Coins;
             LocalPlayer.Experience = authoritativePlayer.Experience;
+
+            if (authoritativePlayer.Level > LocalPlayer.Level)
+                LocalPlayerLeveledUp?.Invoke(authoritativePlayer.Level);
+
+            LocalPlayer.Level = authoritativePlayer.Level;
+            LocalPlayer.NextLevelExperience = authoritativePlayer.NextLevelExperience;
+            LocalPlayer.ProgressState = authoritativePlayer.ProgressState;
+            LocalPlayer.UpgradePending = authoritativePlayer.UpgradePending;
             LocalPlayer.Shield = authoritativePlayer.Shield;
             LocalPlayer.MaxShield = authoritativePlayer.MaxShield;
 

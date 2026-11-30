@@ -33,7 +33,7 @@ public partial class GameForm : Form
 
         ClientSize = new Size(
             Renderer.GridSize * Renderer.TileSize,
-            Renderer.GridSize * Renderer.TileSize + 44);
+            Renderer.GridSize * Renderer.TileSize + Renderer.HudHeight);
 
         KeyDown += OnKeyDown;
         KeyUp += (s, e) => _inputController.HandleKeyUp(e.KeyCode);

@@ -34,6 +34,18 @@ public class PlayerState
 
     public int Experience { get; set; }
 
+    /// <summary>Team level of the experience system (shared by every player, starts at 1).</summary>
+    public int Level { get; set; } = 1;
+
+    /// <summary>Total team experience needed for the next level; 0 once the max level is reached.</summary>
+    public int NextLevelExperience { get; set; }
+
+    /// <summary>Current state of the team's experience system: Playing, LevelUp, ChoosingUpgrade or MaxLevel.</summary>
+    public string ProgressStateName { get; set; } = "Playing";
+
+    /// <summary>True while this player still has to pick a level-up upgrade.</summary>
+    public bool UpgradePending { get; set; }
+
     public float Shield { get; set; }
 
     public float MaxShield { get; set; }

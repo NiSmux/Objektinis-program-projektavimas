@@ -40,7 +40,18 @@ public class PlayerInputController
             case Keys.Z:
                 _facade.Recall();
                 break;
+
+            // Team level-up reward: the server only accepts it while this player still has to choose.
+            case Keys.D1: case Keys.NumPad1: ChooseUpgrade("damage"); break;
+            case Keys.D2: case Keys.NumPad2: ChooseUpgrade("speed"); break;
+            case Keys.D3: case Keys.NumPad3: ChooseUpgrade("range"); break;
         }
+    }
+
+    private void ChooseUpgrade(string upgradeType)
+    {
+        if (_facade.LocalPlayer.UpgradePending)
+            _facade.UpgradeWeapon(upgradeType);
     }
 
     public void HandleKeyUp(Keys key)

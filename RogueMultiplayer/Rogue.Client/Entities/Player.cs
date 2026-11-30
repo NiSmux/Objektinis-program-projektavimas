@@ -4,6 +4,10 @@ public class Player
 {
     public int Coins { get; set; }
     public int Experience { get; set; }
+    public int Level { get; set; } = 1;
+    public int NextLevelExperience { get; set; }
+    public string ProgressState { get; set; } = "Playing";
+    public bool UpgradePending { get; set; }
     public float Shield { get; set; }
     public float MaxShield { get; set; }
     public int DefenseEventId { get; set; }

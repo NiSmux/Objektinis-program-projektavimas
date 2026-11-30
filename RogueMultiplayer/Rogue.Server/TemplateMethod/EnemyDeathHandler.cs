@@ -32,7 +32,7 @@ public abstract class EnemyDeathHandler
     /// <summary>Items this enemy type drops.</summary>
     protected abstract IEnumerable<LootItem> GenerateLoot(Enemy enemy);
 
-    /// <summary>Experience given to the player who was closest when the enemy died.</summary>
+    /// <summary>Experience this enemy adds to the team's shared pool.</summary>
     protected abstract int ExperienceReward { get; }
 
     // ── Hooks: default behaviour that subclasses may override ───────────────────
@@ -50,10 +50,7 @@ public abstract class EnemyDeathHandler
 
     private void AwardExperience(Enemy enemy, GameServer server)
     {
-        var player = server.FindNearestLivingPlayer(enemy.X, enemy.Y);
-        if (player is null)
-            return;
-
-        player.Experience += ExperienceReward;
+        // The experience belongs to the whole team (State pattern: the team's progress state decides what it does).
+        server.Progress.GainExperience(ExperienceReward);
     }
 }

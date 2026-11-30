@@ -9,6 +9,7 @@ using Rogue.Server.Interpreter;
 using Rogue.Server.Map;
 using Rogue.Server.Memento;
 using Rogue.Server.Observer;
+using Rogue.Server.Progression;
 using Rogue.Server.Proxy;
 using Rogue.Server.Strategy;
 using Rogue.Shared.Packets;
@@ -70,7 +71,8 @@ if (args.Contains("--composite-demo"))
     CompositeDemo.Run();
     return;
 }
-
+
+
 GameServer server = new();
 
 // Attach persistent server-side observers (Observer pattern)

@@ -57,6 +57,7 @@ public sealed class GameEngineFacade : IGameEngineFacade
         _world.LocalPlayerDamaged += OnLocalPlayerDamaged;
         _world.LocalPlayerWeaponUpdated += OnLocalPlayerWeaponUpdated;
         _world.LocalPlayerDefended += OnLocalPlayerDefended;
+        _world.LocalPlayerLeveledUp += OnLocalPlayerLeveledUp;
     }
 
     public async Task StartAsync()
@@ -142,6 +143,12 @@ public sealed class GameEngineFacade : IGameEngineFacade
     {
         _world.SyncFromPacket(packet);
         StateChanged?.Invoke();
+    }
+
+    private void OnLocalPlayerLeveledUp(int level)
+    {
+        _combatFeedback.AddText($"TEAM LEVEL {level}!", _world.LocalPlayer.X, _world.LocalPlayer.Y - 0.7f, Color.Gold, 1.5f);
+        NotificationReceived?.Invoke($"Team level up! Your team is now level {level}. Choose an upgrade: [1] Damage  [2] Speed  [3] Range", Color.Gold);
     }
 
     private void OnLocalPlayerDefended(string message)

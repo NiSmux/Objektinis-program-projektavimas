@@ -9,6 +9,7 @@ using Rogue.Server.Enemies;
 using Rogue.Server.Map;
 using Rogue.Server.Memento;
 using Rogue.Server.Observer;
+using Rogue.Server.Progression;
 using Rogue.Server.Proxy;
 using Rogue.Shared.Models;
 using Rogue.Server.Iterators;
@@ -52,6 +53,9 @@ public class GameServer : IGameSubject, IIterableCollection<ConnectedClient>
 
     /// <summary>Iterator pattern: creates an iterator over a snapshot of the connected clients.</summary>
     public IGameIterator<ConnectedClient> CreateIterator() => new ConnectedClientIterator(Clients);
+
+    /// <summary>State pattern: ONE experience pool and level shared by every player.</summary>
+    public TeamProgress Progress { get; }
 
     private readonly List<IGameObserver> _observers = new();
     private readonly object _observerLock = new();
@@ -122,8 +126,8 @@ public class GameServer : IGameSubject, IIterableCollection<ConnectedClient>
     private readonly Dictionary<EnemyType, EnemyDeathHandler> _deathHandlers = new()
     {
         [EnemyType.Basic] = new BasicEnemyDeathHandler(),
-        [EnemyType.Fast]  = new FastEnemyDeathHandler(),
-        [EnemyType.Tank]  = new TankEnemyDeathHandler()
+        [EnemyType.Fast] = new FastEnemyDeathHandler(),
+        [EnemyType.Tank] = new TankEnemyDeathHandler()
     };
 
     // The game loop changes the loot list while network threads build snapshots from it.
@@ -152,6 +156,8 @@ public class GameServer : IGameSubject, IIterableCollection<ConnectedClient>
 
     public GameServer()
     {
+        Progress = new TeamProgress(this);
+
         // Builder: the director assembles the map step by step with a concrete builder.
         // A new random seed and theme on every server start gives a different cave each time.
         int seed = Random.Shared.Next();
@@ -187,6 +193,7 @@ public class GameServer : IGameSubject, IIterableCollection<ConnectedClient>
         _checkpoints.Save(client); // first checkpoint = the spawn point
 
         Clients[socket] = client;
+        Progress.PlayerJoined(client); // starts at the team's level
 
         return player;
     }
@@ -218,19 +225,27 @@ public class GameServer : IGameSubject, IIterableCollection<ConnectedClient>
 
     /// <summary>
     /// Applies a Decorator weapon upgrade through the Proxy chain (logging, security, lazy real service).
+    /// Upgrades are level-up rewards: the team's progress state decides whether one is accepted (State pattern).
     /// </summary>
     public bool UpgradeWeapon(WebSocket socket, string upgradeType)
     {
         if (!Clients.TryGetValue(socket, out var client))
             return false;
 
-        return _upgradeService.Upgrade(client, upgradeType);
+        // "reset" only takes upgrades away, so it stays available as a developer tool.
+        if (upgradeType.Equals("reset", StringComparison.OrdinalIgnoreCase))
+            return _upgradeService.Upgrade(client, upgradeType);
+
+        return Progress.ChooseUpgrade(client, upgradeType, () => _upgradeService.Upgrade(client, upgradeType));
     }
 
     public void RemovePlayer(WebSocket socket)
     {
         if (Clients.TryRemove(socket, out var client))
+        {
             _checkpoints.Forget(client.State.Id);
+            Progress.PlayerLeft(client);
+        }
     }
 
     /// <summary>
@@ -270,6 +285,9 @@ public class GameServer : IGameSubject, IIterableCollection<ConnectedClient>
 
             enemy.Update(new Vector2(target.X, target.Y), deltaTime);
         }
+
+        // 1b. Shared experience system (State pattern): LevelUp -> ChoosingUpgrade is time-driven
+        Progress.Update(deltaTime);
 
         // 2. Player Attacks (Bridge: attack pattern + weapon)
         var clientIterator = CreateIterator();
