@@ -12,6 +12,7 @@ using Rogue.Server.Observer;
 using Rogue.Server.Progression;
 using Rogue.Server.Proxy;
 using Rogue.Server.Strategy;
+using Rogue.Server.Visitor;
 using Rogue.Shared.Packets;
 using System.Net;
 using System.Net.WebSockets;
@@ -69,6 +70,12 @@ if (args.Contains("--proxy-demo"))
 if (args.Contains("--composite-demo"))
 {
     CompositeDemo.Run();
+    return;
+}
+
+if (args.Contains("--visitor-demo"))
+{
+    VisitorDemo.Run();
     return;
 }
 

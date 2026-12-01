@@ -1,6 +1,7 @@
 using Rogue.Server.Composite;
 using Rogue.Server.Game;
 using Rogue.Server.Iterators;
+using Rogue.Server.Visitor;
 using Rogue.Shared.Models;
 
 namespace Rogue.Server.Enemies;
@@ -72,7 +73,9 @@ public class EnemySpawner : IIterableCollection<Enemy>
             // Wait with the wave while the map is too full for all of it.
             if (_enemies.Count + wave.CountEnemies() <= _settings.MaxEnemies)
             {
-                Console.WriteLine($"[Wave] {wave.Name}: {wave.CountEnemies()} enemies");
+                var threat = new ThreatScoreVisitor();
+                wave.Accept(threat);
+                Console.WriteLine($"[Wave] {wave.Name}: {wave.CountEnemies()} enemies, threat {threat.Score:0.#} ({threat.Rating})");
                 var (x, y) = RandomFreePosition();
                 wave.Spawn(this, x, y);
                 _waveNumber++;

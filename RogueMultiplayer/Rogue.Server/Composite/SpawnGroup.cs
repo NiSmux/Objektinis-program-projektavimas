@@ -1,4 +1,5 @@
 using Rogue.Server.Enemies;
+using Rogue.Server.Visitor;
 
 namespace Rogue.Server.Composite;
 
@@ -43,6 +44,9 @@ public class SpawnGroup : SpawnComponent
             }
         }
     }
+
+    // Here 'this' is a SpawnGroup, so visitor.Visit(SpawnGroup) is called.
+    public override void Accept(ISpawnVisitor visitor) => visitor.Visit(this);
 
     public override int CountEnemies() => _children.Sum(c => c.CountEnemies());
 

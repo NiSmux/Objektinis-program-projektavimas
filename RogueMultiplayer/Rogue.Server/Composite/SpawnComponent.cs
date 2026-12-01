@@ -1,4 +1,5 @@
 using Rogue.Server.Enemies;
+using Rogue.Server.Visitor;
 
 namespace Rogue.Server.Composite;
 
@@ -25,4 +26,12 @@ public abstract class SpawnComponent
 
     /// <summary>Prints this part as a tree, indented by <paramref name="depth"/>.</summary>
     public abstract void Print(int depth = 0);
+
+    /// <summary>
+    /// Element.Accept (GoF Visitor): runs the visitor's operation on this part. It must be
+    /// overridden in every subclass so that <c>this</c> has the concrete type and the right
+    /// <c>Visit</c> overload is chosen (double dispatch). New operations on the wave tree are
+    /// then added as new visitor classes, without changing the Composite classes again.
+    /// </summary>
+    public abstract void Accept(ISpawnVisitor visitor);
 }
