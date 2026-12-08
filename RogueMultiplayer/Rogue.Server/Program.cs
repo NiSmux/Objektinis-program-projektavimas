@@ -8,6 +8,7 @@ using Rogue.Server.Game;
 using Rogue.Server.Interpreter;
 using Rogue.Server.Map;
 using Rogue.Server.Memento;
+using Rogue.Server.Networking;
 using Rogue.Server.Observer;
 using Rogue.Server.Progression;
 using Rogue.Server.Proxy;
@@ -15,6 +16,8 @@ using Rogue.Server.Strategy;
 using Rogue.Server.Visitor;
 using Rogue.Shared.Packets;
 using System.Net;
+using System.Net.NetworkInformation;
+using System.Net.Sockets;
 using System.Net.WebSockets;
 using System.Text;
 using System.Text.Json;
@@ -86,11 +89,51 @@ GameServer server = new();
 server.Attach(new ServerMetricsObserver(reportIntervalTicks: 100));
 server.Attach(new CombatLogObserver());
 
-HttpListener listener = new();
-listener.Prefixes.Add("http://localhost:8080/");
-listener.Start();
+// Port can be changed with:  Rogue.Server --port 9000
+int port = 8080;
+int portIndex = Array.IndexOf(args, "--port");
+if (portIndex >= 0 && portIndex + 1 < args.Length && int.TryParse(args[portIndex + 1], out int customPort))
+    port = customPort;
 
-Console.WriteLine("Server running");
+// "+" = listen on every network interface, so players on other computers can connect.
+// On Windows this needs administrator rights (or a one-time "netsh http add urlacl");
+// without them we fall back to localhost so the game still works on this PC.
+HttpListener listener = new();
+bool acceptsRemotePlayers = true;
+try
+{
+    listener.Prefixes.Add($"http://+:{port}/");
+    listener.Start();
+}
+catch (HttpListenerException ex)
+{
+    Console.WriteLine($"[Server] Cannot listen on the network ({ex.Message}).");
+    Console.WriteLine("[Server] Falling back to localhost: only this computer can connect.");
+    Console.WriteLine($"[Server] To allow other computers, run this server as Administrator, or once run (as Administrator):");
+    Console.WriteLine($"[Server]   netsh http add urlacl url=http://+:{port}/ user=Everyone");
+
+    listener = new HttpListener();
+    listener.Prefixes.Add($"http://localhost:{port}/");
+    listener.Start();
+    acceptsRemotePlayers = false;
+}
+
+Console.WriteLine($"Server running on port {port}");
+if (acceptsRemotePlayers)
+{
+    FirewallHelper.EnsureInboundRule(port);
+
+    Console.WriteLine("Players on other computers connect to one of these addresses:");
+    foreach (var address in NetworkInterface.GetAllNetworkInterfaces()
+                 .Where(n => n.OperationalStatus == OperationalStatus.Up &&
+                             n.NetworkInterfaceType != NetworkInterfaceType.Loopback)
+                 .SelectMany(n => n.GetIPProperties().UnicastAddresses)
+                 .Where(a => a.Address.AddressFamily == AddressFamily.InterNetwork)
+                 .Select(a => a.Address))
+    {
+        Console.WriteLine($"  {address}:{port}");
+    }
+}
 
 // Interpreter: admin commands typed into this console window.
 new AdminConsole(server).Start();

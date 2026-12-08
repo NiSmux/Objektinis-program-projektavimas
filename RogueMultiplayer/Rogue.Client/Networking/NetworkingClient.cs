@@ -13,9 +13,10 @@ public class NetworkClient
 
     public async Task ConnectAsync()
     {
-        await socket.ConnectAsync(
-            new Uri("ws://localhost:8080/"),
-            CancellationToken.None);
+        // The address comes from ServerSettings (typed in the connect window, passed as an
+        // argument or saved in server.txt). A timeout stops a wrong IP from hanging forever.
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(8));
+        await socket.ConnectAsync(ServerSettings.Uri, timeout.Token);
 
         _ = ReceiveLoop();
     }
