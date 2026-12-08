@@ -30,6 +30,10 @@ public interface IGameEngineFacade
     void UsePotion();
     void UpgradeWeapon(string upgradeType);
 
+    // Pointer Operations (screen pixels; the facade hides the rendering math)
+    void AimAt(PointF screenPoint);
+    string? GetUpgradeChoiceAt(PointF screenPoint);
+
     // Loop & Rendering Operations
     void Update(float dt);
     void Render(Graphics g);

@@ -30,6 +30,11 @@ public partial class GameForm : Form
 
         DoubleBuffered = true;
         KeyPreview = true;
+        BackColor = Color.FromArgb(14, 15, 20);
+        FormBorderStyle = FormBorderStyle.FixedSingle;
+        MaximizeBox = false;
+        StartPosition = FormStartPosition.CenterScreen;
+        Text = "Rogue Multiplayer";
 
         ClientSize = new Size(
             Renderer.GridSize * Renderer.TileSize,
@@ -37,6 +42,9 @@ public partial class GameForm : Form
 
         KeyDown += OnKeyDown;
         KeyUp += (s, e) => _inputController.HandleKeyUp(e.KeyCode);
+        MouseMove += (s, e) => _inputController.HandleMouseMove(e.Location);
+        MouseDown += (s, e) => _inputController.HandleMouseDown(e.Location, e.Button);
+        Cursor = Cursors.Cross;
 
         _gameFacade.StateChanged += OnStateChanged;
 

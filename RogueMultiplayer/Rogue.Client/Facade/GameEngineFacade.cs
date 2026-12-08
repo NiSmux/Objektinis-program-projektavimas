@@ -26,6 +26,8 @@ public sealed class GameEngineFacade : IGameEngineFacade
     private readonly WorldStateManager _world;
     private readonly CombatFeedbackManager _combatFeedback;
 
+    private PointF? _aimTarget;
+
     // ── Public Facade Properties ────────────────────────────────────────────────
     public string ConnectionStatus { get; private set; } = "Disconnected";
     public bool IsConnected { get; private set; }
@@ -82,7 +84,8 @@ public sealed class GameEngineFacade : IGameEngineFacade
 
     public void MoveLocalPlayer(float dx, float dy, float dt)
     {
-        if (dx != 0f || dy != 0f)
+        // Facing follows the mouse once the pointer is over the game; otherwise the movement direction.
+        if (!ApplyMouseAim() && (dx != 0f || dy != 0f))
         {
             _world.LocalPlayer.FacingDx = dx;
             _world.LocalPlayer.FacingDy = dy;
@@ -127,6 +130,35 @@ public sealed class GameEngineFacade : IGameEngineFacade
         _ = _network.SendUpgradeAsync(upgradeType);
     }
 
+    public void AimAt(PointF screenPoint)
+    {
+        // Tile coordinates of the pointer, measured from the tile's corner like player positions.
+        _aimTarget = new PointF(
+            screenPoint.X / Renderer.TileSize - 0.5f,
+            screenPoint.Y / Renderer.TileSize - 0.5f);
+        _renderer.PointerPosition = screenPoint;
+    }
+
+    public string? GetUpgradeChoiceAt(PointF screenPoint) =>
+        _renderer.HitTestUpgradeCard(screenPoint, _world.LocalPlayer);
+
+    /// <summary>Points the local player at the last known mouse position. Returns false when there is no aim.</summary>
+    private bool ApplyMouseAim()
+    {
+        if (_aimTarget is not { } target)
+            return false;
+
+        float dx = target.X - _world.LocalPlayer.X;
+        float dy = target.Y - _world.LocalPlayer.Y;
+        float len = MathF.Sqrt(dx * dx + dy * dy);
+        if (len < 0.05f)
+            return true; // pointer is on the player: keep the previous facing
+
+        _world.LocalPlayer.FacingDx = dx / len;
+        _world.LocalPlayer.FacingDy = dy / len;
+        return true;
+    }
+
     public void Update(float dt)
     {
         _combatFeedback.Update(dt);
@@ -134,7 +166,7 @@ public sealed class GameEngineFacade : IGameEngineFacade
 
     public void Render(Graphics g)
     {
-        _renderer.Draw(g, _world.Players.Values, _world.Enemies.Values, _world.Tiles, _world.Loot);
+        _renderer.Draw(g, _world.Players.Values, _world.Enemies.Values, _world.Tiles, _world.Loot, _world.LocalPlayer);
         _renderer.DrawFeedback(g, _combatFeedback.GetActiveTextsSnapshot());
         _renderer.DrawHud(g, _world.LocalPlayer, ConnectionStatus, EnemyCount);
     }

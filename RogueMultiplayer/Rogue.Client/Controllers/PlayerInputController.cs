@@ -54,6 +54,20 @@ public class PlayerInputController
             _facade.UpgradeWeapon(upgradeType);
     }
 
+    /// <summary>The attack direction follows the mouse.</summary>
+    public void HandleMouseMove(Point location) => _facade.AimAt(location);
+
+    /// <summary>Left-clicking an upgrade card picks that upgrade.</summary>
+    public void HandleMouseDown(Point location, MouseButtons button)
+    {
+        if (button != MouseButtons.Left)
+            return;
+
+        string? choice = _facade.GetUpgradeChoiceAt(location);
+        if (choice != null)
+            ChooseUpgrade(choice);
+    }
+
     public void HandleKeyUp(Keys key)
     {
         switch (key)
