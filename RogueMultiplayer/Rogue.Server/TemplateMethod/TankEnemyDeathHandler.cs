@@ -12,7 +12,7 @@ public sealed class TankEnemyDeathHandler : EnemyDeathHandler
 {
     private const int ChildCount = 2;
 
-    protected override int ExperienceReward => 50;
+    protected override int ExperienceReward => 10;
 
     protected override IEnumerable<LootItem> GenerateLoot(Enemy enemy)
     {

@@ -11,7 +11,7 @@ public sealed class FastEnemyDeathHandler : EnemyDeathHandler
 {
     private const double HealthOrbChance = 0.3;
 
-    protected override int ExperienceReward => 15;
+    protected override int ExperienceReward => 3;
 
     protected override IEnumerable<LootItem> GenerateLoot(Enemy enemy)
     {
