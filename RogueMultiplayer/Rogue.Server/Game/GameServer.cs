@@ -7,6 +7,7 @@ using Rogue.Server.Builder;
 using Rogue.Server.Combat;
 using Rogue.Server.Enemies;
 using Rogue.Server.Map;
+using Rogue.Server.Mediator;
 using Rogue.Server.Memento;
 using Rogue.Server.Observer;
 using Rogue.Server.Progression;
@@ -154,9 +155,15 @@ public class GameServer : IGameSubject, IIterableCollection<ConnectedClient>
     private const float CheckpointMinHealthFraction = 0.5f;
     private const float RespawnDelay = 3f;
 
+    // Mediator: team components (life monitor, kill streak, spawn pause, alerts) talk only through it.
+    private readonly TeamMediator _team;
+
     public GameServer()
     {
         Progress = new TeamProgress(this);
+        _team = new TeamMediator(() => Clients.Values.ToList(),
+                                 new PlayerLifeMonitor(), new KillStreakTracker(),
+                                 new SpawnPauseController(), new TeamAlertSystem());
 
         // Builder: the director assembles the map step by step with a concrete builder.
         // A new random seed and theme on every server start gives a different cave each time.
@@ -244,6 +251,7 @@ public class GameServer : IGameSubject, IIterableCollection<ConnectedClient>
         if (Clients.TryRemove(socket, out var client))
         {
             _checkpoints.Forget(client.State.Id);
+            _team.LifeMonitor.Forget(client.State.Id);
             Progress.PlayerLeft(client);
         }
     }
@@ -266,7 +274,9 @@ public class GameServer : IGameSubject, IIterableCollection<ConnectedClient>
             }
         }
 
-        Spawner.Update(deltaTime);
+        // Mediator: the spawn controller pauses spawning while the whole team is down.
+        if (!_team.SpawnControl.IsPaused)
+            Spawner.Update(deltaTime);
 
         var clients = Clients.Values.ToList();
         var players = clients.Select(c => c.State).ToList();
@@ -364,6 +374,7 @@ public class GameServer : IGameSubject, IIterableCollection<ConnectedClient>
             var deadEnemy = Spawner.Enemies.FirstOrDefault(e => e.Id == deadId);
 
             Spawner.RemoveEnemy(deadId);
+            _team.KillStreak.AddKill();
 
             // Template Method: drop loot, give XP and (for tanks) split.
             if (deadEnemy is not null)
@@ -375,6 +386,9 @@ public class GameServer : IGameSubject, IIterableCollection<ConnectedClient>
 
         // 6. Checkpoints and respawn (Memento)
         UpdateCheckpoints(clients, deltaTime);
+
+        // 7. Team events (Mediator): deaths and respawns reach the other components through the mediator
+        _team.LifeMonitor.Update(clients);
     }
 
     /// <summary>

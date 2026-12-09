@@ -7,6 +7,7 @@ using Rogue.Server.Enemies;
 using Rogue.Server.Game;
 using Rogue.Server.Interpreter;
 using Rogue.Server.Map;
+using Rogue.Server.Mediator;
 using Rogue.Server.Memento;
 using Rogue.Server.Networking;
 using Rogue.Server.Observer;
@@ -25,6 +26,12 @@ using System.Text.Json;
 if (args.Contains("--flyweight-demo"))
 {
     FlyweightDemo.Run();
+    return;
+}
+
+if (args.Contains("--mediator-demo"))
+{
+    MediatorDemo.Run();
     return;
 }
 
